@@ -6,6 +6,10 @@ import { GAP_CELLS, previewRowWidth, TILE_WIDTH_CELLS } from './preview-layout.t
 export const MAX_TILE_ASPECT_HEIGHT = 1.5
 const MAX_PIXELS_PER_COLUMN = 32
 const FALLBACK_PIXELS_PER_COLUMN = 8
+const THUMB_PIXELS_PER_COLUMN = 20
+const THUMB_WIDTH_PX = TILE_WIDTH_CELLS * THUMB_PIXELS_PER_COLUMN
+const THUMB_HEIGHT_PX = Math.floor(THUMB_WIDTH_PX * MAX_TILE_ASPECT_HEIGHT)
+const THUMB_JPEG_QUALITY = 80
 const MAX_SOURCE_PIXELS = 4_000_000
 // Allow a full row of eight images at Pi's usual 2000 × 2000 resize limit.
 const MAX_ROW_SOURCE_PIXELS = 8 * MAX_SOURCE_PIXELS
@@ -18,6 +22,7 @@ interface PhotonImage {
   get_height(): number
   get_raw_pixels(): Uint8Array
   get_bytes(): Uint8Array
+  get_bytes_jpeg(quality: number): Uint8Array
 }
 
 interface Photon {
@@ -46,6 +51,50 @@ interface ComposedRow {
   data: string
   widthPx: number
   heightPx: number
+}
+
+function hasTransparency(rgba: Uint8Array): boolean {
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] < 255) return true
+  }
+  return false
+}
+
+/**
+ * Downscale a large image for session preview storage so custom entries avoid
+ * duplicating full-resolution payloads alongside the user message.
+ * Preserves alpha for transparent PNGs and falls back to the original image.
+ */
+export function createPreviewThumbnail(image: ImageContent): ImageContent {
+  if (image.data.length > MAX_SOURCE_BASE64_LENGTH) return image
+  const dims = getImageDimensions(image.data, image.mimeType)
+  if (!dims || dims.widthPx < 1 || dims.heightPx < 1) return image
+  if (dims.widthPx * dims.heightPx > MAX_SOURCE_PIXELS) return image
+  const scale = Math.min(1, THUMB_WIDTH_PX / dims.widthPx, THUMB_HEIGHT_PX / dims.heightPx)
+  if (scale >= 1) return image
+
+  const codec = loadPhoton()
+  if (!codec) return image
+  try {
+    const source = codec.PhotonImage.new_from_byteslice(Buffer.from(image.data, 'base64'))
+    let scaled: PhotonImage | undefined
+    try {
+      if (source.get_width() !== dims.widthPx || source.get_height() !== dims.heightPx) return image
+      const w = Math.max(1, Math.round(dims.widthPx * scale))
+      const h = Math.max(1, Math.round(dims.heightPx * scale))
+      scaled = codec.resize(source, w, h, codec.SamplingFilter.CatmullRom)
+      const keepPng = image.mimeType === 'image/png' && hasTransparency(scaled.get_raw_pixels())
+      const bytes = keepPng ? scaled.get_bytes() : scaled.get_bytes_jpeg(THUMB_JPEG_QUALITY)
+      const data = Buffer.from(bytes).toString('base64')
+      if (data.length >= image.data.length) return image
+      return { type: 'image', data, mimeType: keepPng ? 'image/png' : 'image/jpeg' }
+    } finally {
+      scaled?.free()
+      source.free()
+    }
+  } catch {
+    return image
+  }
 }
 
 /** Compose one row at terminal pixel density, within a bounded raster budget. */

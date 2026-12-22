@@ -14,7 +14,7 @@ import {
   setCellDimensions,
 } from '@earendil-works/pi-tui'
 import extension, { USER_IMAGE_ENTRY } from '../index.ts'
-import { composePreviewRow } from '../src/preview-compose.ts'
+import { composePreviewRow, createPreviewThumbnail } from '../src/preview-compose.ts'
 import { previewLayout, previewRowWidth } from '../src/preview-layout.ts'
 
 const require = createRequire(import.meta.url)
@@ -153,6 +153,25 @@ test('attaches valid local images on turn 1 across vision-capable providers and 
   )
   assert.equal(uriRes.action, 'transform')
   assert.equal(uriRes.images.length, 2)
+
+  // Handles wrapped @path, CJK punctuation, and uppercase FILE:// URI scheme.
+  const upperUri = pathToFileURL(plainJpg).href.replace(/^file:/, 'FILE:')
+  for (const text of [
+    '(@photo.jpg)',
+    '（photo.jpg）',
+    '「photo.jpg」',
+    '（@photo.jpg）',
+    upperUri,
+  ]) {
+    const res = input(
+      { type: 'input', text, images: undefined, source: 'interactive' },
+      { ...h.ctx, cwd: dir },
+    )
+    assert.equal(res.action, 'transform', `expected match for ${text}`)
+    assert.deepEqual(res.images, [
+      { type: 'image', data: JPG_BYTES.toString('base64'), mimeType: 'image/jpeg' },
+    ])
+  }
 
   // Text-only model is left untouched.
   const textOnly = input(
@@ -410,4 +429,67 @@ test('unsupported row composition falls back to 28-column vertical previews', (t
   const grid = renderer(previewEntry('fallback', [image, unsupported]), { expanded: false }, fakeTheme)
   grid.render(200)
   assert.deepEqual(imageChildren(grid).map((child) => child.options.maxWidthCells), [28, 28])
+})
+
+test('preview thumbnails shrink large images, preserve PNG alpha, and keep small or unsupported images untouched', { skip: !photon }, (t) => {
+  const h = harness(t)
+  const makeGradientPng = (width, height, alpha) => {
+    const rgba = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4
+        rgba[i] = (x * 13 + y * 7) % 256
+        rgba[i + 1] = (x * 5 + y * 17) % 256
+        rgba[i + 2] = (x * 11 + y * 3) % 256
+        rgba[i + 3] = alpha
+      }
+    }
+    const img = new photon.PhotonImage(rgba, width, height)
+    try {
+      return { type: 'image', data: Buffer.from(img.get_bytes()).toString('base64'), mimeType: 'image/png' }
+    } finally {
+      img.free()
+    }
+  }
+
+  const small = pngImage([255, 0, 0, 255], 1, 1)
+  assert.equal(createPreviewThumbnail(small), small)
+
+  const unsupported = { type: 'image', data: PNG_BYTES.toString('base64'), mimeType: 'image/bmp' }
+  assert.equal(createPreviewThumbnail(unsupported), unsupported)
+
+  const largeOpaque = makeGradientPng(1200, 1200, 255)
+  const opaqueThumb = createPreviewThumbnail(largeOpaque)
+  assert.equal(opaqueThumb.mimeType, 'image/jpeg')
+  assert.ok(opaqueThumb.data.length < largeOpaque.data.length)
+  const decodedOpaque = photon.PhotonImage.new_from_byteslice(Buffer.from(opaqueThumb.data, 'base64'))
+  try {
+    assert.equal(decodedOpaque.get_width(), 560)
+    assert.equal(decodedOpaque.get_height(), 560)
+  } finally {
+    decodedOpaque.free()
+  }
+
+  const largeAlpha = makeGradientPng(1200, 1200, 128)
+  const alphaThumb = createPreviewThumbnail(largeAlpha)
+  assert.equal(alphaThumb.mimeType, 'image/png')
+  assert.ok(alphaThumb.data.length < largeAlpha.data.length)
+  const decodedAlpha = photon.PhotonImage.new_from_byteslice(Buffer.from(alphaThumb.data, 'base64'))
+  try {
+    assert.equal(decodedAlpha.get_width(), 560)
+    assert.equal(decodedAlpha.get_height(), 560)
+    assert.ok(decodedAlpha.get_raw_pixels()[3] < 255)
+  } finally {
+    decodedAlpha.free()
+  }
+
+  const originalData = largeOpaque.data
+  h.handlers.get('message_start')(
+    { type: 'message_start', message: { role: 'user', content: [largeOpaque] } },
+    h.ctx,
+  )
+  assert.equal(largeOpaque.data, originalData)
+  assert.equal(h.appendedEntries.length, 1)
+  assert.equal(h.appendedEntries[0].data.images[0].mimeType, 'image/jpeg')
+  assert.ok(h.appendedEntries[0].data.images[0].data.length < originalData.length)
 })

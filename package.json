@@ -42,9 +42,9 @@
   "devDependencies": {
     "typescript": "^5.9.0",
     "@types/node": "^22.0.0",
-    "@earendil-works/pi-ai": "~1.5.0",
-    "@earendil-works/pi-coding-agent": "~1.5.0",
-    "@earendil-works/pi-tui": "~1.5.0"
+    "@earendil-works/pi-ai": "^1.11.0",
+    "@earendil-works/pi-coding-agent": "^1.11.0",
+    "@earendil-works/pi-tui": "^1.11.0"
   },
   "keywords": [
     "pi-package",

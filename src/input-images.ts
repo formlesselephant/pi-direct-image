@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url'
 import type { ImageContent } from '@earendil-works/pi-ai'
 
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp)$/i
-const TRAILING_PUNCT_RE = /[,.;:!?。，、)）\]}]+$/
+const LEADING_PUNCT_RE = /^[("'\[{（【「『]+/
+const TRAILING_PUNCT_RE = /[,.;:!?。，、；：)）\]}】」』]+$/
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_INPUT_IMAGES = 8
 
@@ -120,7 +121,7 @@ function normalizeCandidate(raw: string, cwd: string): string | undefined {
   if (raw.length === 0) return undefined
   if (/^https?:\/\//i.test(raw)) return undefined
   let candidate = raw
-  if (candidate.startsWith('file://')) {
+  if (/^file:\/\//i.test(candidate)) {
     try {
       candidate = fileURLToPath(candidate)
     } catch {
@@ -144,12 +145,19 @@ function candidatePathsForToken(
   if (direct !== undefined) candidates.push(direct)
   if (!quoted) {
     const trimmed = token
-      .replace(/^[("'\[{]+/, '')
+      .replace(LEADING_PUNCT_RE, '')
       .replace(TRAILING_PUNCT_RE, '')
     if (trimmed !== token) {
       const stripped = normalizeCandidate(trimmed, cwd)
       if (stripped !== undefined && stripped !== direct) {
         candidates.push(stripped)
+      }
+    }
+    const withoutAt = trimmed.startsWith('@') ? trimmed.slice(1) : ''
+    if (withoutAt.length > 0) {
+      const atStripped = normalizeCandidate(withoutAt, cwd)
+      if (atStripped !== undefined && !candidates.includes(atStripped)) {
+        candidates.push(atStripped)
       }
     }
   }

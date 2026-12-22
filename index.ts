@@ -17,7 +17,7 @@ import {
 } from '@earendil-works/pi-tui'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import { attachInputImages } from './src/input-images.ts'
-import { composePreviewRow, MAX_TILE_ASPECT_HEIGHT } from './src/preview-compose.ts'
+import { composePreviewRow, createPreviewThumbnail, MAX_TILE_ASPECT_HEIGHT } from './src/preview-compose.ts'
 import { GAP_CELLS, previewLayout, previewRowWidth, TILE_WIDTH_CELLS } from './src/preview-layout.ts'
 
 export const USER_IMAGE_ENTRY = 'pi-direct-image-user-images'
@@ -199,7 +199,9 @@ export default function registerDirectImageExtension(pi: ExtensionAPI): void {
     if (message.role !== 'user' || !Array.isArray(message.content)) return
 
     const images = message.content.filter(isImageContent)
-    if (images.length > 0) pi.appendEntry?.(USER_IMAGE_ENTRY, { images })
+    if (images.length > 0) {
+      pi.appendEntry?.(USER_IMAGE_ENTRY, { images: images.map(createPreviewThumbnail) })
+    }
   })
 
   pi.registerCommand('direct-image', {
