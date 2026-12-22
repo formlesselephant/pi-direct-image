@@ -52,8 +52,8 @@ function imageLeftPadding(width: number): number {
   return width > IMAGE_LEFT_PADDING ? IMAGE_LEFT_PADDING : 0
 }
 
-function indentRenderedImageLines(lines: readonly string[], padding: number): string[] {
-  if (padding === 0) return [...lines]
+function indentRenderedImageLines(lines: readonly string[], padding: number): readonly string[] {
+  if (padding === 0) return lines
   const spaces = ' '.repeat(padding)
   return lines.map((line) => {
     if (!line) return line
@@ -68,7 +68,7 @@ function indentRenderedImageLines(lines: readonly string[], padding: number): st
 
 class IndentedImage extends Image {
   private lastRenderWidth?: number
-  private lastRenderLines?: string[]
+  private lastRenderLines?: readonly string[]
 
   override invalidate(): void {
     this.lastRenderWidth = undefined
@@ -76,7 +76,7 @@ class IndentedImage extends Image {
     super.invalidate()
   }
 
-  override render(width: number): string[] {
+  override render(width: number): readonly string[] {
     if (this.lastRenderLines && this.lastRenderWidth === width) {
       return this.lastRenderLines
     }
@@ -105,7 +105,7 @@ class PreviewGrid extends Container {
     this.addChild(new IndentedImage(data, mimeType, { fallbackColor: this.fallbackColor }, { maxWidthCells, maxHeightCells }))
   }
 
-  override render(width: number): string[] {
+  override render(width: number): readonly string[] {
     const { columns, tileWidth } = previewLayout(
       width - imageLeftPadding(width) - IMAGE_WIDTH_MARGIN,
       this.images.length,
